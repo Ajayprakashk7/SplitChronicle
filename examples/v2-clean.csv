@@ -1,0 +1,6 @@
+id,split,group,label
+sample-004,test,subject-d,0
+sample-003,validation,subject-c,1
+sample-002,train,subject-b,1
+sample-001,train,subject-a,0
+sample-005,train,subject-e,1

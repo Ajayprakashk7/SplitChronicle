@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "splitchronicle"
+version = "1.0.0"
+description = "Historical holdout membership and group isolation checks for ML dataset revisions"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = []
+keywords = ["machine-learning", "evaluation", "data-leakage", "reproducibility", "dataset"]
+classifiers = ["Programming Language :: Python :: 3", "Operating System :: OS Independent", "Topic :: Scientific/Engineering :: Artificial Intelligence"]
+[project.urls]
+Repository = "https://github.com/Ajayprakashk7/SplitChronicle"
+Issues = "https://github.com/Ajayprakashk7/SplitChronicle/issues"
+[project.scripts]
+splitchronicle = "splitchronicle:main"
+[tool.setuptools]
+packages = ["splitchronicle"]
