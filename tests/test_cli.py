@@ -1,4 +1,5 @@
 import csv
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -80,7 +81,7 @@ class CLI(unittest.TestCase):
         self.baseline()
         self.rows([("bob","train","family2","1"),("alice","test","family1","0")])
         self.command("record","--revision","v2","--allow-holdout-change",expected=1)
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             self.assertEqual(db.execute("select count(*) from versions").fetchone()[0],1)
     def test_duplicate_id(self):
         self.rows([("x","train","a","0"),("x","test","b","1")])
@@ -187,11 +188,11 @@ class CLI(unittest.TestCase):
         b=subprocess.Popen(base+["--csv",str(other),"--revision","v3"],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         qa=a.communicate(timeout=30);qb=b.communicate(timeout=30)
         self.assertEqual(sorted([a.returncode,b.returncode]),[0,1],(qa,qb))
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             self.assertEqual(db.execute("select count(*) from versions").fetchone()[0],2)
     def test_inconsistent_history_is_not_accepted(self):
         self.baseline()
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("DELETE FROM current_test")
         self.command("check",expected=2)
     def test_fifo_is_rejected(self):
