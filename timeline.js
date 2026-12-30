@@ -1,0 +1,3 @@
+const notes={1:'Sample B is held out. The ledger records the original membership.',2:'Sample B is absent, but its holdout history is preserved. Absence is not permission to train.',3:'Sample B is proposed for training. The historical exposure gate blocks the revision, and the ledger remains unchanged.'};
+function select(n){document.querySelectorAll('[data-col]').forEach(e=>e.classList.toggle('selected',e.dataset.col===n));document.querySelectorAll('[data-step]').forEach(e=>e.setAttribute('aria-pressed',String(e.dataset.step===n)));document.getElementById('step-detail').textContent=notes[n];}
+document.querySelectorAll('[data-step]').forEach(e=>e.addEventListener('click',()=>select(e.dataset.step)));select('1');
