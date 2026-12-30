@@ -60,7 +60,10 @@ python -m splitchronicle check --ledger project.sqlite --key project.key \
 `check` is read-only; `record` rechecks under a database transaction and
 only adds a revision if it passes. Use record **before** training/exposure,
 and train on the exact checked input, not an independently regenerated file.
-A failed revision never advances history.
+A failed revision never advances history. Small refreshes read candidate
+identities through bounded indexed queries rather than materializing the
+entire history in Python; whole-ledger group/holdout consistency is still
+checked, and large refreshes use a sequential scan.
 
 Try the supplied fully packaged demonstration:
 

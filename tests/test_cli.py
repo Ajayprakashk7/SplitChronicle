@@ -195,6 +195,31 @@ class CLI(unittest.TestCase):
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("DELETE FROM current_test")
         self.command("check",expected=2)
+    def test_off_candidate_historical_group_inconsistency_still_rejected(self):
+        self.baseline()
+        self.rows([("charlie","train","family3","0"),("bob","test","family2","1")]+[(f"extra{i}","train",f"extra-family{i}","0") for i in range(20)])
+        self.command("record","--revision","v2")
+        self.rows([("charlie","train","family3","0"),("bob","test","family2","1")])
+        from splitchronicle import fingerprint
+        orphan=fingerprint(self.key.read_bytes(),"group","family1")
+        # This group is not in the candidate, but whole-ledger consistency
+        # still needs checking even with indexed candidate-only materialization.
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("DELETE FROM groups_seen WHERE grp=?",(orphan,))
+        self.command("check",expected=2)
+
+    def test_many_candidate_keys_cross_query_chunks(self):
+        rows=[(f"user{i}","train",f"family{i}","0") for i in range(1200)]
+        rows.append(("holdout","test","holdout-family","1"))
+        self.rows(rows)
+        self.command("record","--revision","v1")
+        self.assertEqual(self.command("check")["status"],"pass")
+        self.rows(rows+[(f"additional{i}","train",f"additional-family{i}","0") for i in range(1600)])
+        self.command("record","--revision","v2")
+        rows[1000]=(rows[1000][0],"test",rows[1000][2],"0")
+        self.rows(rows)
+        self.assertIn("historical_id_crossing",self.codes(self.command("check",expected=1)))
+
     def test_fifo_is_rejected(self):
         if not hasattr(os,"mkfifo"):
             self.skipTest("no FIFO support")

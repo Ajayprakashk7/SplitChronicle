@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import hashlib
 import hmac
 import io
+from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -155,6 +156,18 @@ def input_rows(path, p, key):
         result.append((n,ident,split,grp,frozen))
     return result
 
+def indexed_history(db, rows, values):
+    """Retrieve only candidate keys in bounded SQL batches.
+
+    All history consistency checks remain separate and cover the whole ledger.
+    Each query uses a fixed internal SELECT and parameterized keys.
+    """
+    keys = iter(values)
+    while batch := list(islice(keys, 500)):
+        placeholders = ",".join("?" for _ in batch)
+        yield from db.execute(rows.format(placeholders), batch)
+
+
 def evaluate(db,rows,allow_change,policy):
     seen={}; grp_seen={}; test_ids=set(); counts=Counter()
     findings={}
@@ -168,17 +181,42 @@ def evaluate(db,rows,allow_change,policy):
     group_count=db.execute("SELECT count(*) FROM groups_seen").fetchone()[0]
     if versions>MAX_VERSIONS or prior_count>MAX_HISTORY or group_count>MAX_HISTORY:
         raise Invalid("ledger exceeds supported history size")
-    historical={i:(r,g,f) for i,r,g,f in db.execute("SELECT id,role,grp,frozen FROM entities")}
-    histor_groups=dict(db.execute("SELECT grp,role FROM groups_seen"))
     previous=set(x[0] for x in db.execute("SELECT id FROM current_test"))
     baseline=versions==0
+    # Full refreshes benefit from one sequential scan; small refreshes use
+    # indexed lookups so Python memory and decoding scale with candidate size.
+    # Row count is an upper bound on distinct keys and avoids building a
+    # redundant set for the common full refresh case.
+    full_scan=len(rows)*2>=prior_count
+    if not full_scan:
+        groups={g for _,_,_,g,_ in rows if g}
+        full_scan=group_count>0 and len(groups)*2>=group_count
+    if full_scan:
+        historical={i:(r,g,f) for i,r,g,f in db.execute("SELECT id,role,grp,frozen FROM entities")}
+        histor_groups=dict(db.execute("SELECT grp,role FROM groups_seen"))
+        missing_current=not all(historical.get(i,(None,))[0]=="test" for i in previous)
+        inconsistent_group=any(g and histor_groups.get(g)!=role for role,g,_ in historical.values())
+    else:
+        ids={i for _,i,_,_,_ in rows}
+        missing_current=db.execute("""
+            SELECT 1 FROM current_test c LEFT JOIN entities e ON c.id=e.id
+            WHERE e.id IS NULL OR e.role <> 'test' LIMIT 1
+        """).fetchone()
+        inconsistent_group=db.execute("""
+            SELECT 1 FROM entities e LEFT JOIN groups_seen g ON e.grp=g.grp
+            WHERE e.grp <> '' AND (g.grp IS NULL OR g.role <> e.role) LIMIT 1
+        """).fetchone()
+        historical={i:(r,g,f) for i,r,g,f in indexed_history(
+            db,"SELECT id,role,grp,frozen FROM entities WHERE id IN ({})",ids)}
+        histor_groups=dict(indexed_history(
+            db,"SELECT grp,role FROM groups_seen WHERE grp IN ({})",groups))
     if not baseline:
         last=db.execute("SELECT test FROM versions ORDER BY rowid DESC LIMIT 1").fetchone()
-        if last is None or last[0]!=len(previous) or not all(historical.get(i, (None,))[0]=="test" for i in previous):
+        if last is None or last[0]!=len(previous) or missing_current:
             raise Invalid("inconsistent ledger holdout membership")
-    if any(g and histor_groups.get(g)!=role for role,g,_ in historical.values()):
+    if inconsistent_group:
         raise Invalid("inconsistent ledger group history")
-    if baseline and (historical or histor_groups or previous):
+    if baseline and (prior_count or group_count or previous):
         raise Invalid("nonempty history without recorded revision")
     for n,i,s,g,f in rows:
         counts[s]+=1
